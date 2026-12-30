@@ -17,6 +17,7 @@ Check = Callable[[str], tuple[bool, str]]
 def check_no_placeholders(text: str) -> tuple[bool, str]:
     found = re.findall(
         r"\{[^{}\n]+\}|\[(?:selected|focal|insert|replace|your|article|company|theme|scene)[^\[\]\n]*\]|"
+        r"<[A-Za-z][^<>\n]{0,60}>|"
         r"\b(?:TBD|TODO|FIXME|XXX)\b",
         text,
         re.I,

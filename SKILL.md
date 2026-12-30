@@ -13,7 +13,7 @@ Before drafting the final answer, explicitly ask the user to choose an execution
 
 | User selection | Required action |
 | --- | --- |
-| Direct image generation | Generate a text-free background, run `scripts/validate_cover.py --json`, then apply exact text with layout/editing or `scripts/compose_cover.py`. Only a returned JSON object with `"status": "PASS"` permits delivery. If layout/editing is unavailable, return the text-free background plus a deterministic overlay specification; do not claim it is a finished cover. |
+| Direct image generation | Generate a text-free background, then run `scripts/make_cover.py` once to audit the field and render the exact title. Only a command that exits 0 permits delivery. If layout/editing is unavailable, return the text-free background plus a deterministic overlay specification; do not claim it is a finished cover. |
 | Prompt-only | Return one copy-ready English prompt for a text-free background plus a deterministic overlay specification. |
 
 If the user has not selected a path, ask only which they want: direct image generation or prompt-only. Never claim an image was generated unless the host returned an image artifact.
@@ -70,7 +70,14 @@ All covers use a `1584x672` canvas (about 2.35:1). The title field is always on 
 
 ### Direct image-generation path
 
-Use this path only after the user selects direct image generation. Write a text-free image prompt that explicitly reserves the fixed left title field. Generate the artwork with the host's native image tool. If the provider only supports `16:9`, generate at `16:9`, center-crop to `2.35:1`, then audit the cropped result. Run `scripts/validate_cover.py --input <background.png> --theme <1-13> --json` before any type is applied. A failed audit means regenerate the background. The audit rejects high-contrast long lines, charts, process paths, labels, or any large structured mark in the title field. Do not describe the image as audited unless the command returned `"status": "PASS"`; phrases such as “审计一次过” are not validation evidence. Only then render the supplied exact title in the field using host layout/editing or `scripts/compose_cover.py`.
+Use this path only after the user selects direct image generation. Write a text-free image prompt that explicitly reserves the fixed left title field. Generate the artwork with the host's native image tool. Then run the single cover command, which crops when asked, audits the title field, and renders the exact title:
+
+```powershell
+python scripts/make_cover.py --input <background.png> --output <cover.jpg> --theme <1-13> `
+  --title "<main title line 1>" --subtitle-line1 "<subtitle>" --crop-16-9
+```
+
+Add `--crop-16-9` when the provider returned a 16:9 image. The command exits non-zero and writes no cover when the audit fails; regenerate the background and rerun. The audit rejects high-contrast long lines, charts, process paths, labels, or any large structured mark in the title field. Do not describe the image as audited unless the command exited 0; phrases such as “审计一次过” are not validation evidence. Use `--audit-only` to check a background before committing to a title, and `--audit-output <path>` to control where the audit JSON is written. `scripts/validate_cover.py` and `scripts/compose_cover.py` remain available for host editing flows, but `make_cover.py` is the default because it cannot skip the audit.
 
 ### Handoff path
 
@@ -107,37 +114,14 @@ Return:
 
 ## Prompt package format
 
-Use this package structure for both paths. It is also the required input to `scripts/validate_prompt.py --all`; replace every quoted value with article-specific content.
-
-```text
-Cover plan:
-Theme: Theme 6 - Swiss poster
-Generation path: user-confirmed direct-image-generation / prompt-only
-
-Alignment Record:
-Article thesis: "..."
-Reader takeaway: "..."
-Content class: mechanism / evidence / transaction / industry_landscape / other registered class
-Theme rationale: "..."
-Visual metaphor: "..."
-Element provenance: "focal object: article section ...; supporting object: reader takeaway ..."
-Forbidden substitutions: "article-irrelevant visual shortcuts only; do not repeat image-quality negative terms"
-
-English image prompt:
-Create a text-free 16:9 or 1584x672 (2.35:1) WeChat cover in [selected theme] style. Place [focal scientific scene] in the right 60% of the canvas. Reserve left x=4.8%-39.1%, y=13.1%-87.1% as a low-detail, theme-native title field. Do not render readable text, labels, logos, or watermarks anywhere in the image.
-Text-rendering strategy: audit the background, then overlay exact supplied text with deterministic layout.
-Negative prompt: watermark, logo, readable text, gibberish, crowded composition, focal objects, high-contrast edges, labels, or data marks in the title field.
-
-Chinese production note:
-...
-```
+Use `references/prompt_package.template.md` for both paths: copy it, fill every `<...>` slot with article-specific content, and delete the instruction lines. It is the required input to `scripts/validate_prompt.py --all`. Writing the package from scratch instead of from the template is not allowed, because an unfilled slot and a missing section are both delivery blockers.
 
 ## Validation
 
 Before delivery, confirm that the final prompt has no unresolved placeholders, states the 2.35:1 format, includes a negative prompt, names the theme's visual language, and preserves the left title field.
 
-- Run `scripts/validate_prompt.py --all` for every text-free background prompt.
-- Run `scripts/validate_cover.py --input <background.png> --theme <1-13> --json` after generation and before title overlay. If it fails, regenerate the background. There is no bypass flag.
+- Run `scripts/validate_prompt.py --all` on the filled package before generating anything. It rejects unfilled `<...>` slots, so an incomplete package cannot reach the image model.
+- Run `scripts/make_cover.py` after generation. It audits the background and renders the title in one command, exits non-zero on a failed audit, and writes the audit JSON next to the cover. There is no bypass flag.
 - If scripts cannot run, apply the equivalent checklist manually and state that fact.
 
 ## References
@@ -146,6 +130,8 @@ Before delivery, confirm that the final prompt has no unresolved placeholders, s
 - `references/theme_specs.md`: detailed visual prompt skeletons.
 - `references/typography_layout.md`: fixed coordinates, palette, and bundled fonts.
 - `references/title_overlay_policy.md`: native-image and prompt-only title rules.
-- `scripts/compose_cover.py`: deterministic title compositor.
+- `references/prompt_package.template.md`: the fill-in package structure required by the prompt validator.
+- `scripts/make_cover.py`: audit-plus-render entry point; the default for the direct-image path.
+- `scripts/compose_cover.py`: deterministic title compositor used by `make_cover.py`.
 - `scripts/validate_cover.py`: image-level quiet-field and contrast quality gate.
 - `scripts/validate_prompt.py`: prompt validator.

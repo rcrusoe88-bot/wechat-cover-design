@@ -68,7 +68,7 @@ def fit_bilingual_fonts(
     )
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
@@ -83,16 +83,24 @@ def main() -> None:
     parser.add_argument("--subtitle-line2", default="技术路径深度研究", help="Second subtitle line; use an empty string to omit")
     parser.add_argument("--footer", default="抗体精准定位  ·  mRNA  ·  体内生成 CAR-T", help="Short footer; use an empty string to omit")
     parser.add_argument("--crop-16-9", action="store_true", help="Center-crop a 16:9 source to the canonical 2.35:1 cover before overlaying text")
-    args = parser.parse_args()
+    return parser
 
-    image = Image.open(args.input).convert("RGB")
-    if args.crop_16_9:
-        width, height = image.size
-        target_height = round(width / (BASE_CANVAS[0] / BASE_CANVAS[1]))
-        if height < target_height:
-            raise ValueError(f"cannot crop {width}x{height} to 2.35:1 without upscaling")
-        top = (height - target_height) // 2
-        image = image.crop((0, top, width, top + target_height)).resize(BASE_CANVAS, Image.Resampling.LANCZOS)
+
+def normalize_canvas(image: Image.Image, crop_16_9: bool) -> Image.Image:
+    """Return the image on the canonical canvas, center-cropping a 16:9 source."""
+    if not crop_16_9:
+        return image
+    width, height = image.size
+    target_height = round(width / (BASE_CANVAS[0] / BASE_CANVAS[1]))
+    if height < target_height:
+        raise ValueError(f"cannot crop {width}x{height} to 2.35:1 without upscaling")
+    top = (height - target_height) // 2
+    return image.crop((0, top, width, top + target_height)).resize(BASE_CANVAS, Image.Resampling.LANCZOS)
+
+
+def compose(args: argparse.Namespace) -> Path:
+    """Audit the background, then draw the exact supplied title group onto it."""
+    image = normalize_canvas(Image.open(args.input).convert("RGB"), args.crop_16_9)
     width, height = image.size
     scale_x = width / BASE_CANVAS[0]
     scale_y = height / BASE_CANVAS[1]
@@ -172,6 +180,11 @@ def main() -> None:
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     image.save(args.output, quality=96)
+    return args.output
+
+
+def main() -> None:
+    compose(build_parser().parse_args())
 
 
 if __name__ == "__main__":
